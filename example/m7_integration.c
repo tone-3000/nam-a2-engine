@@ -72,8 +72,7 @@ int main(void)
      * code in flash and ring buffers in AXI SRAM. */
     enable_ftz();
 
-    /* Once at boot: load the capture (this also prewarms it: ~50 ms for
-     * A2-Lite, ~250 ms for A2-Full at 480 MHz). */
+    /* Once at boot: load the capture and fill its settled histories. */
     const char* err;
     if (a2_load(capture_partition, capture_partition_size, 1, &err) != 0) {
         log_error(err);

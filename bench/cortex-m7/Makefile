@@ -17,6 +17,11 @@ host_m7_bench: m7_bench.c host_m7_bench.c expected.h $(ROOT)/example/a2_engine.c
 	$(CC) $(CFLAGS) -I. -I$(ROOT)/example -I$(LITE) -I$(FULL) -I$(ROOT)/namb m7_bench.c host_m7_bench.c \
 	    $(ROOT)/example/a2_engine.c $(LITE)/nam_a2lite.c $(FULL)/nam_a2full.c $(ROOT)/namb/namb_reader.c -lm -o $@
 
+check-prewarm: prewarm.c
+	$(CC) $(CFLAGS) -I$(ROOT)/example -I$(LITE) -I$(FULL) -I$(ROOT)/namb prewarm.c \
+	    $(ROOT)/example/a2_engine.c $(LITE)/nam_a2lite.c $(FULL)/nam_a2full.c $(ROOT)/namb/namb_reader.c -lm -o prewarm
+	./prewarm $(ROOT)/weights/*.namb $(ROOT)/test/captures/*.namb
+
 clean:
-	rm -f host_m7_bench
-.PHONY: clean
+	rm -f host_m7_bench prewarm
+.PHONY: clean check-prewarm

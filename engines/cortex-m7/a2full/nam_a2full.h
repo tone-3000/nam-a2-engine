@@ -25,7 +25,7 @@
 #define NAM_A2FULL_IN_CHANNELS 1
 #define NAM_A2FULL_OUT_CHANNELS 1
 #define NAM_A2FULL_SAMPLE_RATE 48000.0f
-/* Receptive field: samples of silence nam_a2full_prewarm() runs after a reset,
+/* Receptive field plus one: equivalent silent frames after a reset,
    as NeuralAmpModelerCore does (its WaveNet prewarm formula). */
 #define NAM_A2FULL_PREWARM_SAMPLES 6347
 
@@ -95,9 +95,8 @@ void nam_a2full_set_weights(nam_a2full_t* inst, const nam_a2full_weights_t* weig
 /* Clear the instance's signal state (ring buffers and head history). */
 void nam_a2full_reset(nam_a2full_t* inst);
 
-/* Run NAM_A2FULL_PREWARM_SAMPLES of silence through the instance, so its output
-   starts without a transient. Call after nam_a2full_init or nam_a2full_reset, once the
-   capture is loaded; not real-time (~NAM_A2FULL_PREWARM_SAMPLES samples of work). */
+/* Fill the settled histories directly. Call after init or reset, outside
+   the audio callback, once the capture is loaded. */
 void nam_a2full_prewarm(nam_a2full_t* inst);
 
 /* Process num_frames (<= NAM_A2FULL_MAX_BUFFER_SIZE) of audio */

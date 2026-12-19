@@ -116,7 +116,8 @@ nam_a2lite_set_weights(&inst, &other);    /* switch captures; reset and prewarm 
   A2-Lite and A2-Full side by side, both work.
 - **Prewarm.** `prewarm` puts the engine in the state that silence settles it
   to, so that output starts without a transient. Call it after `init`,
-  `reset` or `set_weights`. The Cortex engines run `NAM_A2*_PREWARM_SAMPLES`
+  `reset` or `set_weights`. Cortex-M7 fills the rings and their mirrors
+  from one settled column per layer. Cortex-A76 runs `NAM_A2*_PREWARM_SAMPLES`
   of silence through the model, which is not real-time safe. The `simd`
   engine computes the state directly, in about the time of one frame, and has
   `prewarm_constant(inst, x)`, which does the same for an input held at `x`

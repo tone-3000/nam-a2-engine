@@ -37,7 +37,7 @@ typedef enum { A2_NONE = 0, A2_LITE, A2_FULL } a2_model_t;
  * into the engine of its model, then reset and prewarm. namb must be 4-byte
  * aligned and can be memory-mapped flash; it is not needed afterwards.
  * Returns 0, or -1 with *err set and the previous capture still loaded.
- * Not real-time: the prewarm alone is ~6,347 samples of work. */
+ * Load outside the audio callback, including on engines with fast prewarm. */
 int a2_load(const void* namb, uint32_t size, int verify_crc, const char** err);
 
 /* Clear the signal state and prewarm, e.g. after a mute or a bypass. */

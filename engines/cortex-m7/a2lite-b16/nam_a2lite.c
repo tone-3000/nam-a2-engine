@@ -3100,18 +3100,27 @@ void nam_a2lite_process(nam_a2lite_t* inst, const float* const* input, float* co
 }
 
 void nam_a2lite_prewarm(nam_a2lite_t* inst) {
-    float zero[NAM_A2LITE_MAX_BUFFER_SIZE], out[NAM_A2LITE_MAX_BUFFER_SIZE];
-    const float* in_ptrs[1];
-    float* out_ptrs[1];
-    memset(zero, 0, sizeof(zero));
-    for (int c = 0; c < 1; c++) in_ptrs[c] = zero;
-    for (int c = 0; c < 1; c++) out_ptrs[c] = out;
-    for (int done = 0; done < NAM_A2LITE_PREWARM_SAMPLES;) {
-        const int n = NAM_A2LITE_PREWARM_SAMPLES - done < NAM_A2LITE_MAX_BUFFER_SIZE
-            ? NAM_A2LITE_PREWARM_SAMPLES - done : NAM_A2LITE_MAX_BUFFER_SIZE;
-        nam_a2lite_process(inst, in_ptrs, out_ptrs, n);
-        done += n;
+    /* The network is feed-forward. For a held input every tap of a
+     * settled layer sees the same column. Run the normal kernel once,
+     * then spread its residual across the next ring and its mirror. */
+    const float zero = 0.0f;
+    float head[3] = {0};
+    const nam_blk_t blk = {&zero, head, 1};
+    nam_a2lite_layer_t* const layers = inst->la0_layers;
+    for (int l = 0; l < 23; ++l) layers[l].wp = 0;
+    float* column = inst->state->la0_l0_rb;
+    for (int ch = 0; ch < 3; ++ch) column[ch] = inst->weights->la0_w[ch] * zero;
+    for (int l = 0; l < 23; ++l) {
+        nam_a2lite_layer_t* const d = &layers[l];
+        for (int i = 1; i < d->cols + NAM_A2LITE_MAX_BUFFER_SIZE; ++i)
+            memcpy(column + i * 3, column, sizeof(head));
+        if (l == 14 || l == 15) nam_la0_layer_k15(d, &blk);
+        else nam_la0_layer_k6(d, &blk);
+        d->wp = NAM_A2LITE_PREWARM_SAMPLES % d->cols;
+        column = d->out;
     }
+    for (int i = 0; i < 15; ++i)
+        memcpy(inst->la0_hbuf + i * 3, head, sizeof(head));
 }
 
 /* ===== Dynamic weight loader (C++ set_weights_ order) ===== */

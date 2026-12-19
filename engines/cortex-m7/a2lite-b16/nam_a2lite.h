@@ -25,7 +25,7 @@
 #define NAM_A2LITE_IN_CHANNELS 1
 #define NAM_A2LITE_OUT_CHANNELS 1
 #define NAM_A2LITE_SAMPLE_RATE 48000.0f
-/* Receptive field: samples of silence nam_a2lite_prewarm() runs after a reset,
+/* Receptive field plus one: equivalent silent frames after a reset,
    as NeuralAmpModelerCore does (its WaveNet prewarm formula). */
 #define NAM_A2LITE_PREWARM_SAMPLES 6347
 
@@ -95,9 +95,8 @@ void nam_a2lite_set_weights(nam_a2lite_t* inst, const nam_a2lite_weights_t* weig
 /* Clear the instance's signal state (ring buffers and head history). */
 void nam_a2lite_reset(nam_a2lite_t* inst);
 
-/* Run NAM_A2LITE_PREWARM_SAMPLES of silence through the instance, so its output
-   starts without a transient. Call after nam_a2lite_init or nam_a2lite_reset, once the
-   capture is loaded; not real-time (~NAM_A2LITE_PREWARM_SAMPLES samples of work). */
+/* Fill the settled histories directly. Call after init or reset, outside
+   the audio callback, once the capture is loaded. */
 void nam_a2lite_prewarm(nam_a2lite_t* inst);
 
 /* Process num_frames (<= NAM_A2LITE_MAX_BUFFER_SIZE) of audio */
