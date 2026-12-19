@@ -221,6 +221,30 @@ path.
 `make -C adapters/nam-core/test check CORE=... NAM=...` compares the adapter
 with core's own A2 implementation, at block sizes from 1 to 4096.
 
+On x86-64 the SIMD adapter can skip processing once a finite input has
+stayed bit-identical for 6347 frames (about 132 ms at 48 kHz). Only whole
+constant host blocks count. Each layer and the head then have constant
+histories, so the adapter can repeat the last kernel output until the input
+changes. Silence can produce a nonzero output. Prewarm, a change in rounding
+or denormal controls, or a single different sample restarts the count.
+Build both the C kernels and the adapter without fast math.
+
+With NeuralAmpModelerCore 0.7.0 and the default `simd` engine:
+
+```sh
+make -C adapters/nam-core/test check-constant CORE=/path/to/NeuralAmpModelerCore
+make -C adapters/nam-core/test bench-constant CORE=/path/to/NeuralAmpModelerCore
+```
+
+`check-constant` compares the adapter bit for bit with uninterrupted kernels
+on all seven bundled captures, both sizes. Add `CXXFLAGS=-DNAM_SAMPLE_FLOAT`
+for a float host. `bench-constant` times the Deluxe models on the bundled DI
+and on settled silence. After 256 warmup calls each row reports the median
+and 99th percentile in nanoseconds per host block. The DI uses 4096 individual
+calls. To resolve very short silence calls, the silence rows use 512 batches
+of 64 calls and report percentiles of the batch averages. To time another
+revision with the same harness, set `ADAPTER=/path/to/previous/a2_engine_dsp.cpp`.
+
 ## Building
 
 An engine is two `.c` files: add them to any build, with their directories on
