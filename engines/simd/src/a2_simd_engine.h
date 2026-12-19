@@ -56,8 +56,8 @@ static inline int a2_simd_make_room(float* ring, int channels, int columns, int 
 }
 
 /* ---------------------------------------------------------------------------
- * Kernels. A layer has channels * NV_LAYER accumulators, which must fit the
- * instruction set's registers: 32 on AArch64, 16 elsewhere.
+ * Kernels. A layer has channels * NV_LAYER accumulators. Each group must
+ * fit the instruction set's registers: 32 on AArch64, 16 elsewhere.
  * ------------------------------------------------------------------------- */
 #if defined(NAM_A2_SIMD_SCALAR)
 #define A2_SIMD_SET_SCALAR
@@ -151,9 +151,15 @@ static inline int a2_simd_make_room(float* ring, int channels, int columns, int 
 #define V_MUL(a, b) _mm256_mul_ps(a, b)
 #define V_MAX(a, b) _mm256_max_ps(a, b)
 #define V_MADD(c, a, b) _mm256_fmadd_ps(a, b, c)
+#if defined(_MSC_VER) && !defined(__clang__)
+#define A2_MSVC_AVX2
+#define NV_LAYER (A2_SIMD_CHANNELS == 3 ? 3 : 2)
+#else
 #define NV_LAYER (A2_SIMD_CHANNELS == 3 ? 2 : 1)
+#endif
 #define NV_HEAD 4
 #include "a2_simd_kernel.h"
+#undef A2_MSVC_AVX2
 
 /* CPUID leaf `leaf`, subleaf 0, as eax, ebx, ecx, edx; and XCR0. */
 static void a2_simd_cpuid(unsigned leaf, unsigned r[4])

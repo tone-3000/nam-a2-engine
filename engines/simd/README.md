@@ -82,13 +82,23 @@ Vectors of frames per tile in a layer, per instruction set:
 |---|---:|---:|
 | NEON, AArch64 | 4 | 2 |
 | NEON, ARMv7 | 2 | 1 |
-| SSE2, AVX, AVX2 | 2 | 1 |
+| SSE2, AVX, AVX2 (except below) | 2 | 1 |
+| AVX2 + FMA, MSVC | 3 | 2 |
 | simd128 | 2 | 1 |
 | plain C | 4 | 2 |
 
 They are set in `a2_simd_engine.h` (`NV_LAYER`). The AArch64 widths are the
-fastest measured on an Apple M4 Max, and the x86-64 ones on a Core i5-8500T
-under MSVC. `bench/host` times a build.
+fastest measured on an Apple M4 Max. The original x86-64 widths came from
+measurements on a Core i5-8500T under MSVC.
+`bench/host` times a build.
+
+On MSVC with AVX2, A2-Lite precomputes each tap and channel address once per
+layer. Three vectors give nine independent accumulators. When four vectors
+remain, two pairs avoid a final tile with only three accumulators. A2-Full
+takes two vectors through the same weights, four output channels at a time.
+Each group uses eight accumulators. Each output still visits every tap and
+input channel in the same order. See [the paired comparison](../../bench/host/compare.md)
+for measurements and exact audio checks on a Ryzen 5 3600.
 
 A tile's accumulators must stay in registers, so the kernel writes the
 statements over them out one by one (`A2_EACH`) instead of looping. MSVC keeps
