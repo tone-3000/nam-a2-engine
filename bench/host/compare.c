@@ -125,7 +125,7 @@ static int compare(int block, int timing)
 int main(int argc, char** argv)
 {
     const int timing = argc > 1 && strcmp(argv[1], "--time") == 0;
-    if (argc < 3 + timing || strcmp(API(instruction_set)(), old_instruction_set()) != 0)
+    if (argc < 3 + timing)
         return 2;
     FILE* f = fopen(argv[1 + timing], "rb");
     if (!f || fread(input, sizeof(float), FRAMES, f) != FRAMES)
@@ -142,7 +142,7 @@ int main(int argc, char** argv)
         if (namb_parse(data, size, &m) != NAMB_OK || namb_verify_crc(data, size) != NAMB_OK ||
             CHECK(&m) != NAMB_OK || API(load_weights)(&weights, m.weights, (int)m.weight_count))
             return 2;
-        printf("%s (%s)\n", argv[i], API(instruction_set)());
+        printf("%s (%s, then %s)\n", argv[i], old_instruction_set(), API(instruction_set)());
         if (timing) {
             const int blocks[] = {8, 9, 10, 11, 12, 13, 14, 15, 16, 24, 31, 32, 48, 64};
             for (size_t j = 0; j < sizeof(blocks) / sizeof(blocks[0]); j++)

@@ -8,15 +8,16 @@
  * includes a2_simd_kernel.h once for each:
  *
  *   AArch64, ARMv7 with NEON   neon
- *   x86-64                     sse2, avx and avx2+fma, chosen when an
- *                              instance is initialised from what the
+ *   x86-64                     sse2, avx, avx2+fma and avx512, chosen when
+ *                              an instance is initialised from what the
  *                              processor and the operating system support
  *   WebAssembly with simd128   wasm simd128
  *   anything else              scalar
  *
  * Build settings:
  *   NAM_A2_SIMD_SCALAR         build the scalar kernel on any target
- *   NAM_A2_SIMD_X86_LEVEL=n    on x86-64, use nothing above sse2 (0) or avx (1)
+ *   NAM_A2_SIMD_X86_LEVEL=n    on x86-64, use nothing above sse2 (0), avx (1)
+ *                              or avx2+fma (2)
  */
 #include <string.h>
 
@@ -57,7 +58,8 @@ static inline int a2_simd_make_room(float* ring, int channels, int columns, int 
 
 /* ---------------------------------------------------------------------------
  * Kernels. A layer has channels * NV_LAYER accumulators. Each group must
- * fit the instruction set's registers: 32 on AArch64, 16 elsewhere.
+ * fit the instruction set's registers: 32 on AArch64 and with AVX-512, 16
+ * elsewhere.
  * ------------------------------------------------------------------------- */
 #if defined(NAM_A2_SIMD_SCALAR)
 #define A2_SIMD_SET_SCALAR
@@ -164,14 +166,14 @@ a2_simd_avx2_wide_run(A2_SIMD_NAME(_t) * inst, const float* in, float* out, int 
 #define V_MAX(a, b) _mm256_max_ps(a, b)
 #define V_MADD(c, a, b) _mm256_fmadd_ps(a, b, c)
 #if defined(_MSC_VER) && !defined(__clang__)
-#define A2_MSVC_AVX2
+#define A2_MSVC_FMA
 #define NV_LAYER (A2_SIMD_CHANNELS == 3 ? 3 : 2)
 #else
 #define NV_LAYER (A2_SIMD_CHANNELS == 3 ? 2 : 1)
 #endif
 #define NV_HEAD 4
 #include "a2_simd_kernel.h"
-#undef A2_MSVC_AVX2
+#undef A2_MSVC_FMA
 
 #if defined(A2_CLANG_LITE_AVX2)
 #define K_NAME(x) a2_simd_avx2_wide_##x
@@ -202,13 +204,55 @@ static void a2_simd_avx2_lite_run(A2_SIMD_NAME(_t) * inst, const float* in, floa
 #define A2_SIMD_AVX2_RUN a2_simd_avx2_run
 #endif
 
-/* CPUID leaf `leaf`, subleaf 0, as eax, ebx, ecx, edx; and XCR0. */
-static void a2_simd_cpuid(unsigned leaf, unsigned r[4])
+/* AVX-512: twice the frames per vector and twice the registers. The last 1 to 8
+ * frames of a block take an AVX2 vector, so this kernel stays within the same
+ * pad, and Zen 4, which computes a vector of 16 in two halves, does not spend
+ * one of them on nothing.
+ *
+ * MSVC leaves the upper 16 registers almost unused in a build without
+ * /arch:AVX512, so its tiles of A2-Full are one vector wide, which needs no
+ * spills. */
+#define K_NAME(x) a2_simd_avx512_##x
+#define K_HALF(x) a2_simd_avx2_##x
+#define K_TARGET A2_SIMD_TARGET("avx2,fma,avx512f,avx512vl")
+#define VF __m512
+#define VL 16
+#define V_LOAD(p) _mm512_loadu_ps(p)
+#define V_STORE(p, v) _mm512_storeu_ps(p, v)
+#define V_SPLAT(x) _mm512_set1_ps(x)
+#define V_ADD(a, b) _mm512_add_ps(a, b)
+#define V_MUL(a, b) _mm512_mul_ps(a, b)
+#define V_MAX(a, b) _mm512_max_ps(a, b)
+#define V_MADD(c, a, b) _mm512_fmadd_ps(a, b, c)
+#if defined(_MSC_VER) && !defined(__clang__)
+#define A2_MSVC_FMA
+#define NV_LAYER (A2_SIMD_CHANNELS == 3 ? 4 : 1)
+#else
+#define NV_LAYER (A2_SIMD_CHANNELS == 3 ? 4 : 2)
+#endif
+#define NV_HEAD 4
+#include "a2_simd_kernel.h"
+#undef A2_MSVC_FMA
+#undef K_HALF
+
+/* Short blocks stay with AVX2. One of its vectors holds 8 frames. With Clang,
+ * three of them hold 24 in one tile of A2-Lite, which was faster on Zen 4 than
+ * two vectors of 16. */
+static void a2_simd_avx512_or_avx2_run(A2_SIMD_NAME(_t) * inst, const float* in, float* out, int num_frames)
+{
+    if (num_frames <= (A2_SIMD_CHANNELS == 3 ? 24 : 8))
+        A2_SIMD_AVX2_RUN(inst, in, out, num_frames);
+    else
+        a2_simd_avx512_run(inst, in, out, num_frames);
+}
+
+/* CPUID leaf `leaf`, subleaf `sub`, as eax, ebx, ecx, edx; and XCR0. */
+static void a2_simd_cpuid(unsigned leaf, unsigned sub, unsigned r[4])
 {
 #if defined(_MSC_VER) && !defined(__clang__)
-    __cpuidex((int*)r, (int)leaf, 0);
+    __cpuidex((int*)r, (int)leaf, (int)sub);
 #else
-    __asm__("cpuid" : "=a"(r[0]), "=b"(r[1]), "=c"(r[2]), "=d"(r[3]) : "a"(leaf), "c"(0));
+    __asm__("cpuid" : "=a"(r[0]), "=b"(r[1]), "=c"(r[2]), "=d"(r[3]) : "a"(leaf), "c"(sub));
 #endif
 }
 
@@ -223,25 +267,40 @@ static unsigned a2_simd_xcr0(void)
 #endif
 }
 
-/* 0: sse2, 1: avx, 2: avx2 and fma. AVX needs the operating system to save
- * the YMM registers (OSXSAVE, and XCR0 bits 1 and 2) as well as a processor
- * that has them. */
+/* 0: sse2, 1: avx, 2: avx2 and fma, 3: avx-512. AVX needs the operating system
+ * to save the YMM registers (OSXSAVE, and XCR0 bits 1 and 2) as well as a
+ * processor that has them, and AVX-512 the same for the mask and ZMM registers
+ * (XCR0 bits 5 to 7).
+ *
+ * The AVX-512 kernel uses AVX512F and AVX512VL. AVX512_BF16, which it does not
+ * use, tells Zen 4, Sapphire Rapids and later from Ice Lake and earlier, where
+ * A2-Lite ran slower with it than with AVX2. A2-Lite takes it on AMD only: on
+ * Intel it was faster in a loop, but could be slower after the idle time
+ * between two audio callbacks. */
 static int a2_simd_x86_level(void)
 {
     static int level = -1;
     if (level < 0) {
         unsigned r[4];
-        a2_simd_cpuid(0, r);
+        a2_simd_cpuid(0, 0, r);
         const unsigned leaves = r[0];
-        a2_simd_cpuid(1, r);
+        const int use_avx512 = A2_SIMD_CHANNELS == 8 || r[1] == 0x68747541; /* "Auth", from AuthenticAMD */
+        a2_simd_cpuid(1, 0, r);
         const unsigned ecx = r[2];
         int found = 0;
         if ((ecx & (1u << 27)) && (a2_simd_xcr0() & 6) == 6 && (ecx & (1u << 28))) {
             found = 1;
             if (leaves >= 7 && (ecx & (1u << 12))) {
-                a2_simd_cpuid(7, r);
+                a2_simd_cpuid(7, 0, r);
                 if (r[1] & (1u << 5))
                     found = 2;
+                const unsigned f_and_vl = 1u << 16 | 1u << 31;
+                if (found == 2 && use_avx512 && (r[1] & f_and_vl) == f_and_vl && r[0] >= 1 &&
+                    (a2_simd_xcr0() & 0xe0) == 0xe0) {
+                    a2_simd_cpuid(7, 1, r);
+                    if (r[0] & (1u << 5))
+                        found = 3;
+                }
             }
         }
 #if defined(NAM_A2_SIMD_X86_LEVEL)
@@ -253,8 +312,15 @@ static int a2_simd_x86_level(void)
     return level;
 }
 #define A2_SIMD_RUN                                                                                                 \
-    (a2_simd_x86_level() == 2 ? A2_SIMD_AVX2_RUN : a2_simd_x86_level() == 1 ? a2_simd_avx_run : a2_simd_sse2_run)
-#define A2_SIMD_INSTRUCTION_SET() (a2_simd_x86_level() == 2 ? "avx2+fma" : a2_simd_x86_level() == 1 ? "avx" : "sse2")
+    (a2_simd_x86_level() == 3   ? a2_simd_avx512_or_avx2_run                                                        \
+     : a2_simd_x86_level() == 2 ? A2_SIMD_AVX2_RUN                                                                  \
+     : a2_simd_x86_level() == 1 ? a2_simd_avx_run                                                                   \
+                                : a2_simd_sse2_run)
+#define A2_SIMD_INSTRUCTION_SET()                                                                                   \
+    (a2_simd_x86_level() == 3   ? "avx512"                                                                          \
+     : a2_simd_x86_level() == 2 ? "avx2+fma"                                                                        \
+     : a2_simd_x86_level() == 1 ? "avx"                                                                             \
+                                : "sse2")
 
 #elif defined(A2_SIMD_SET_WASM)
 

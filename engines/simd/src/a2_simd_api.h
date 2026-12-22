@@ -18,7 +18,7 @@
 #define A2_SIMD_HEAD_KERNEL 16
 #define A2_SIMD_CONV_TAPS 156     /* kernel sizes, summed over the layers */
 #define A2_SIMD_LOOKBACK 6331     /* (kernel size - 1) * dilation, summed over the layers */
-/* The kernels work in whole vectors of up to 8 frames, so a block may be
+/* The kernels round a block up to at most a multiple of 8 frames, so it may be
  * read and written up to 7 frames past its end. Every buffer has this much
  * room after the largest block. */
 #define A2_SIMD_PAD 8
@@ -101,8 +101,8 @@ void A2_SIMD_NAME(_process)(A2_SIMD_NAME(_t) * inst, const float* const* input, 
  * weight count, with dst untouched. */
 int A2_SIMD_NAME(_load_weights)(A2_SIMD_NAME(_weights_t) * dst, const float* weights, int num_weights);
 
-/* The instruction set this build runs on this machine: "neon", "avx2+fma",
- * "avx", "sse2", "wasm simd128" or "scalar". */
+/* The instruction set this build runs on this machine: "neon", "avx512",
+ * "avx2+fma", "avx", "sse2", "wasm simd128" or "scalar". */
 const char* A2_SIMD_NAME(_instruction_set)(void);
 
 #ifdef __cplusplus

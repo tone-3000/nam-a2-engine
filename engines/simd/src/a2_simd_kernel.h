@@ -16,6 +16,8 @@
  *   V_MUL(a, b)
  *   V_MAX(a, b)
  *   V_MADD(c, a, b)  c + a * b
+ *   K_HALF(x)        with 16 frames per vector: x with the suffix of an instruction
+ *                    set with 8, which takes the last 1 to 8 frames of a block
  *   NV_LAYER         vectors per tile in a layer
  *   NV_HEAD          vectors per tile in the head
  *
@@ -26,9 +28,9 @@
  * register during convolution, in groups if needed; channels * NV_LAYER
  * is at most 16.
  *
- * A block that is not a whole number of vectors is rounded up. The frames
- * past its end are written to the pad, where the next block overwrites them
- * before anything reads them.
+ * A block that is not a whole number of vectors is rounded up, or to a multiple
+ * of 8 frames when a vector holds 16. The frames past its end are written to
+ * the pad, where the next block overwrites them before anything reads them.
  */
 
 #define A2C A2_SIMD_CHANNELS
@@ -68,7 +70,7 @@
  * With 19.44 the extra pointers slow down short blocks; older builds are
  * untested, so they take the same path.
  * Keep one offset per tap there, as in Full. */
-#if defined(A2_MSVC_AVX2) && A2C == 3 && _MSC_VER > 1944
+#if defined(A2_MSVC_FMA) && A2C == 3 && _MSC_VER > 1944
 #define A2_TAP const float* const
 #define TAP_CHANNELS A2C
 #else
@@ -76,7 +78,7 @@
 #define TAP_CHANNELS 1
 #endif
 
-#if defined(A2_MSVC_AVX2)
+#if defined(A2_MSVC_FMA)
 K_INLINE void K_NAME(convolve)(VF* a, const float* conv, const float* bias, const float* h, int stride,
                                A2_TAP* tap, int K, int f, int NV, int first_out, int outputs, int last)
 {
@@ -133,7 +135,7 @@ K_INLINE void K_NAME(layer_tile)(const float* conv, const float* bias, const flo
                                  int first, int last)
 {
     VF a[16];
-#if defined(A2_MSVC_AVX2)
+#if defined(A2_MSVC_FMA)
 #if A2C == 8
     /* Reuse each weight across two vectors. Four output channels at a
      * time keep the eight live accumulators in the sixteen YMM registers. */
@@ -228,14 +230,20 @@ K_INLINE void K_NAME(layer)(const float* conv, const float* bias, const float* m
     int f = 0;
     A2_SIMD_TILES(8);
     A2_SIMD_TILES(4);
-#if NV_LAYER == 3
-    /* Four vectors are faster as 2 + 2 than as 3 + 1. */
+#if NV_LAYER == 3 || (NV_LAYER == 4 && VL == 16)
+    /* Without tiles of four, four vectors are faster as 2 + 2 than as 3 + 1. */
     for (; f + 3 * VL <= n && n - f != 4 * VL; f += 3 * VL)
         K_NAME(layer_tile)(conv, bias, mixin, layer1x1, layer1x1_bias, h, stride, tap, K, input, hs, hs_stride, d,
                            d_stride, f, 3, first, last);
 #endif
     A2_SIMD_TILES(2);
     for (; f < n; f += VL)
+#if defined(K_HALF)
+        if (n - f <= VL / 2)
+            K_HALF(layer_tile)(conv, bias, mixin, layer1x1, layer1x1_bias, h, stride, tap, K, input, hs, hs_stride, d,
+                               d_stride, f, 1, first, last);
+        else
+#endif
         K_NAME(layer_tile)(conv, bias, mixin, layer1x1, layer1x1_bias, h, stride, tap, K, input, hs, hs_stride, d,
                            d_stride, f, 1, first, last);
 #undef A2_SIMD_TILES
@@ -271,8 +279,10 @@ K_TARGET static void K_NAME(run)(A2_SIMD_NAME(_t) * inst, const float* in, float
     const A2_SIMD_NAME(_weights_t)* w = inst->weights;
     A2_SIMD_NAME(_state_t)* s = inst->state;
     const int n = num_frames;
-#if defined(A2_MSVC_AVX2) || NV_LAYER == 3
-#if A2C == 3 && TAP_CHANNELS == 1
+#if defined(A2_MSVC_FMA) || defined(K_HALF) || NV_LAYER == 3
+#if defined(K_HALF)
+    const int padded = (n + VL / 2 - 1) / (VL / 2) * (VL / 2);
+#elif A2C == 3 && TAP_CHANNELS == 1
     /* Clang, MSVC 19.44 and older: Lite can pair the partial vector with offset taps. */
     const int padded = (n + VL - 1) / VL * VL;
 #else
@@ -292,7 +302,7 @@ K_TARGET static void K_NAME(run)(A2_SIMD_NAME(_t) * inst, const float* in, float
     int at = a2_simd_make_room(h, A2C, stride, a2_simd_lookback(0), &s->write_pos[0], n);
     for (int c = 0; c < A2C; c++) {
         float* p = h + (size_t)c * (size_t)stride + at;
-#if defined(A2_MSVC_AVX2)
+#if defined(A2_MSVC_FMA) && !defined(K_HALF)
         const VF r = V_SPLAT(w->rechannel[c]);
         for (int f = 0; f < n; f += VL)
             V_STORE(p + f, V_MUL(r, V_LOAD(inst->input + f)));
@@ -321,7 +331,7 @@ K_TARGET static void K_NAME(run)(A2_SIMD_NAME(_t) * inst, const float* in, float
             tap[k * A2C + 1] = p + stride;
             tap[k * A2C + 2] = p + 2 * stride;
         }
-#elif defined(A2_MSVC_AVX2)
+#elif defined(A2_MSVC_FMA)
         int tap[15];
         int base = at - a2_simd_lookback(l);
         for (int k = 0; k < K; k++, base += a2_simd_dilations[l])
@@ -372,13 +382,18 @@ K_TARGET static void K_NAME(run)(A2_SIMD_NAME(_t) * inst, const float* in, float
     for (; f + NV_HEAD * VL <= A2_TILE_FRAMES; f += NV_HEAD * VL)
         K_NAME(head_tile)(w->head, w->head_bias, w->head_scale, s->head_ring, hs_stride, hs_at, inst->output, f,
                           NV_HEAD);
-#if defined(A2_MSVC_AVX2)
+#if defined(A2_MSVC_FMA)
     if (f + 2 * VL <= padded) {
         K_NAME(head_tile)(w->head, w->head_bias, w->head_scale, s->head_ring, hs_stride, hs_at, inst->output, f, 2);
         f += 2 * VL;
     }
 #endif
     for (; f < n; f += VL)
+#if defined(K_HALF)
+        if (n - f <= VL / 2)
+            K_HALF(head_tile)(w->head, w->head_bias, w->head_scale, s->head_ring, hs_stride, hs_at, inst->output, f, 1);
+        else
+#endif
         K_NAME(head_tile)(w->head, w->head_bias, w->head_scale, s->head_ring, hs_stride, hs_at, inst->output, f, 1);
     memcpy(out, inst->output, (size_t)n * sizeof(float));
 }

@@ -1,9 +1,10 @@
 # Comparing two SIMD builds
 
 `compare.c` links the old and new kernels into one executable per model.
-Use two revisions with identical public structs, weight layout, maximum
-block size and instruction set. The test stops on the first bitwise
-difference in the output.
+Use two revisions with identical public structs, weight layout and maximum
+block size. The test stops on the first bitwise difference in the output. It
+prints the instruction set of each build. They may differ, as AVX2 + FMA and
+AVX-512 do, but a build with fused multiply-adds does not match one without.
 
 ## Reproduce with MSVC
 

@@ -6,7 +6,7 @@ desktops, phones and the browser.
 
 | Engine | Runs on |
 |---|---|
-| [`simd`](engines/simd/README.md) | AArch64 and ARMv7 NEON; x86-64 SSE2, AVX and AVX2 + FMA, chosen at run time; WebAssembly simd128; plain C anywhere else |
+| [`simd`](engines/simd/README.md) | AArch64 and ARMv7 NEON; x86-64 SSE2, AVX, AVX2 + FMA and AVX-512, chosen at run time; WebAssembly simd128; plain C anywhere else |
 | [`cortex-a76`](engines/cortex-a76/README.md) | Cortex-A76, with AArch64 NEON tap loops in assembly |
 | [`cortex-m7`](engines/cortex-m7/README.md) | Cortex-M7, with register-tiled Thumb-2/FPv5 assembly |
 
@@ -30,7 +30,7 @@ measured. Upgrading from 1.x: see [MIGRATION.md](MIGRATION.md).
 
 ```
 engines/
-  simd/               NEON, SSE2/AVX/AVX2, WebAssembly simd128, plain C
+  simd/               NEON, SSE2/AVX/AVX2/AVX-512, WebAssembly simd128, plain C
   cortex-a76/         a2lite, a2full
   cortex-m7/          a2lite, a2lite-b16 (tuned for 16-frame blocks), a2full
 namb/                 .namb reader

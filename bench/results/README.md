@@ -39,5 +39,6 @@ compiler and the date, then the table as printed.
 `report.sh` needs a POSIX shell and make. With MSVC, build
 `bench/host/host_bench.c` and `bench/a2_fast/a2_fast_bench.cpp` with `/O2` and
 run them with the same captures and block sizes; `/DNAM_A2_SIMD_X86_LEVEL=0`,
-`1` or `2` holds the simd engine to SSE2, AVX or AVX2 + FMA. For WebAssembly,
+`1` or `2` holds the simd engine to SSE2, AVX or AVX2 + FMA, and without it
+the engine uses AVX-512 where it can. For WebAssembly,
 `make -C bench/host run-wasm` and `make -C bench/a2_fast run-wasm`.
