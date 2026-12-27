@@ -87,14 +87,22 @@ static double rd_f64(const uint8_t* p)
     return v;
 }
 
-/* --- CRC32, IEEE 802.3, bitwise (no 1 KB table on a small target) -------- */
+/* --- CRC32, IEEE 802.3, two steps per byte with a 64-byte table --------- */
 
-static uint32_t crc32_byte(uint32_t crc, uint8_t b)
+static uint32_t crc_nibbles(uint32_t crc, const uint8_t* p, uint32_t n)
 {
-    uint32_t c = (crc ^ b) & 0xFFu;
-    for (int i = 0; i < 8; i++)
-        c = (c & 1u) ? ((c >> 1) ^ 0xEDB88320u) : (c >> 1);
-    return c ^ (crc >> 8);
+    /* Entry i is i after four reflected CRC steps with polynomial 0xEDB88320. */
+    static const uint32_t table[16] = {
+        0x00000000u, 0x1DB71064u, 0x3B6E20C8u, 0x26D930ACu, 0x76DC4190u, 0x6B6B51F4u,
+        0x4DB26158u, 0x5005713Cu, 0xEDB88320u, 0xF00F9344u, 0xD6D6A3E8u, 0xCB61B38Cu,
+        0x9B64C2B0u, 0x86D3D2D4u, 0xA00AE278u, 0xBDBDF21Cu};
+    while (n--)
+    {
+        crc ^= *p++;
+        crc = table[crc & 15u] ^ (crc >> 4);
+        crc = table[crc & 15u] ^ (crc >> 4);
+    }
+    return crc;
 }
 
 /* --- public -------------------------------------------------------------- */
@@ -187,13 +195,9 @@ namb_status_t namb_verify_crc(const void* data, size_t size)
     if (total_size < NAMB_HEADER_SIZE || (size_t)total_size > size)
         return NAMB_ERR_TRUNCATED;
 
-    uint32_t crc = 0xFFFFFFFFu;
-    for (uint32_t i = 0; i < total_size; i++)
-    {
-        if (i >= 24u && i < 28u)
-            continue;            /* the checksum field itself */
-        crc = crc32_byte(crc, d[i]);
-    }
+    /* Cover the declared bytes, skipping the checksum field itself. */
+    uint32_t crc = crc_nibbles(0xFFFFFFFFu, d, 24);
+    crc = crc_nibbles(crc, d + 28, total_size - 28);
     crc ^= 0xFFFFFFFFu;
 
     return (crc == stored) ? NAMB_OK : NAMB_ERR_CRC;
