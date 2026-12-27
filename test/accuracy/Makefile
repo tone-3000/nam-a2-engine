@@ -36,37 +36,51 @@ CAPTURES  := $(sort $(wildcard $(ROOT)/test/captures/*.namb))
 SOURCES := accuracy.c a2_reference_f32.c $(REFERENCE)/a2_reference.c $(NAMB)/namb_reader.c $(LITE)/nam_a2lite.c $(FULL)/nam_a2full.c
 HEADERS := a2_reference_f32.h $(REFERENCE)/a2_reference.h $(NAMB)/namb_reader.h $(LITE)/nam_a2lite.h $(FULL)/nam_a2full.h
 
+out := build
+
 # The reference and the harness are built without -ffast-math whatever CFLAGS
 # says; only the engines take CFLAGS and DEFS as given.
-build/accuracy: $(SOURCES) $(HEADERS) FORCE
-	@mkdir -p build
-	$(CC) -O2 $(DEFS) -I$(REFERENCE) -I$(NAMB) -I$(LITE) -I$(FULL) -c accuracy.c -o build/accuracy.o
-	$(CC) -O2 -I$(REFERENCE) -c $(REFERENCE)/a2_reference.c -o build/a2_reference.o
-	$(CC) -O2 -ffp-contract=off -I$(REFERENCE) -c a2_reference_f32.c -o build/a2_reference_f32.o
-	$(CC) -O2 -I$(NAMB) -c $(NAMB)/namb_reader.c -o build/namb_reader.o
-	$(CC) $(CFLAGS) $(DEFS) -I$(LITE) -c $(LITE)/nam_a2lite.c -o build/nam_a2lite.o
-	$(CC) $(CFLAGS) $(DEFS) -I$(FULL) -c $(FULL)/nam_a2full.c -o build/nam_a2full.o
-	$(CC) build/accuracy.o build/a2_reference.o build/a2_reference_f32.o build/namb_reader.o build/nam_a2lite.o build/nam_a2full.o -lm -o $@
+$(out)/accuracy: $(SOURCES) $(HEADERS) FORCE
+	@mkdir -p $(out)
+	$(CC) -O2 $(DEFS) -I$(REFERENCE) -I$(NAMB) -I$(LITE) -I$(FULL) -c accuracy.c -o $(out)/accuracy.o
+	$(CC) -O2 -I$(REFERENCE) -c $(REFERENCE)/a2_reference.c -o $(out)/a2_reference.o
+	$(CC) -O2 -ffp-contract=off -I$(REFERENCE) -c a2_reference_f32.c -o $(out)/a2_reference_f32.o
+	$(CC) -O2 -I$(NAMB) -c $(NAMB)/namb_reader.c -o $(out)/namb_reader.o
+	$(CC) $(CFLAGS) $(DEFS) -I$(LITE) -c $(LITE)/nam_a2lite.c -o $(out)/nam_a2lite.o
+	$(CC) $(CFLAGS) $(DEFS) -I$(FULL) -c $(FULL)/nam_a2full.c -o $(out)/nam_a2full.o
+	$(CC) $(out)/accuracy.o $(out)/a2_reference.o $(out)/a2_reference_f32.o $(out)/namb_reader.o $(out)/nam_a2lite.o $(out)/nam_a2full.o -lm -o $@
 
-check: build/accuracy
-	@./build/accuracy $(if $(V),-v) $(DI) $(CAPTURES)
+check: $(out)/accuracy
+	@./$< $(if $(V),-v) $(DI) $(CAPTURES)
 
-check-reference: build/accuracy
-	@./build/accuracy --reference $(DI) $(ROOT)/weights/a2lite.namb $(ROOT)/test/golden_a2lite_output.raw
-	@./build/accuracy --reference $(DI) $(ROOT)/weights/a2full.namb $(ROOT)/test/golden_a2full_output.raw
+check-reference: $(out)/accuracy
+	@./$< --reference $(DI) $(ROOT)/weights/a2lite.namb $(ROOT)/test/golden_a2lite_output.raw
+	@./$< --reference $(DI) $(ROOT)/weights/a2full.namb $(ROOT)/test/golden_a2full_output.raw
 
-# Every target and tuning under engines/, each at the default largest block
-# and at 16.
-check-all: check-reference
-	@set -e; for t in $(notdir $(wildcard $(ROOT)/engines/*)); do for tune in "" -b16; do \
-	  if [ -n "$$tune" ] && ! ls -d $(ROOT)/engines/$$t/*$$tune > /dev/null 2>&1; then continue; fi; \
-	  for mb in "" 16; do \
-	    defs=""; [ -n "$$mb" ] && defs="-DNAM_A2LITE_MAX_BUFFER_SIZE=$$mb -DNAM_A2FULL_MAX_BUFFER_SIZE=$$mb"; \
-	    label="$$t$$tune"; [ -n "$$mb" ] && label="$$label, largest block $$mb"; echo "== $$label"; \
-	    $(MAKE) -s check TARGET=$$t TUNE=$$tune DEFS="$$defs" > build/out.txt 2>&1 || { cat build/out.txt; exit 1; }; \
-	    grep -v '^cc \|^$(CC) ' build/out.txt; \
-	  done; \
-	done; done
+# Give each check its own objects and log so make -j can run engines in parallel.
+# Each configuration still waits for the reference check to pass.
+targets := $(notdir $(wildcard $(ROOT)/engines/*))
+variants := $(foreach t,$(targets),$(t) $(if $(wildcard $(ROOT)/engines/$(t)/*-b16),$(t)-b16))
+checks := $(foreach v,$(variants),$(v)-default $(v)-small)
+
+check-all: check-reference $(checks)
+	@cat $(foreach c,$(checks),build/$(c)/out.txt)
+
+.PHONY: $(checks)
+$(checks): check-reference
+	@mkdir -p build/$@
+	@set -e; variant=$@; variant=$${variant%-*}; \
+	target=$${variant%-b16}; tune=$${variant#$$target}; \
+	defs=""; label="$$variant"; \
+	if [ "$@" = "$$variant-small" ]; then \
+	  defs="-DNAM_A2LITE_MAX_BUFFER_SIZE=16 -DNAM_A2FULL_MAX_BUFFER_SIZE=16"; \
+	  label="$$label, largest block 16"; \
+	fi; \
+	log=build/$@/out.txt; \
+	echo "== $$label" > $$log; \
+	$(MAKE) -s check out=build/$@ TARGET=$$target TUNE=$$tune DEFS="$$defs" >> $$log 2>&1 || \
+	  { cat $$log; exit 1; }; \
+	echo "$$label passed" >&2
 
 # WebAssembly: the same harness and files, compiled by Emscripten and run by
 # Node with access to the file system.

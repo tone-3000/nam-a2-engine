@@ -22,7 +22,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Accuracy test (the reference, then every engine against it)
-        run: make -C test/accuracy check-all
+        run: make -C test/accuracy -j4 check-all
       - name: Accuracy test, simd engine built by Clang (A2-Lite has a second AVX2 kernel there)
         if: runner.os == 'Linux'
         run: make -C test/accuracy check TARGET=simd CC=clang

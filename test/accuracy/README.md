@@ -10,7 +10,10 @@ make check V=1                   # print every check, not only the failures
 make check LITE=/path/to/a2lite FULL=/path/to/a2full    # engines kept elsewhere
 ```
 
-It needs only a C compiler and `make`. `check-all` takes about five minutes.
+It needs only a C compiler and `make`. Use `make -j4 check-all` to test up to
+four configurations at a time after the reference passes. Each configuration
+writes to its own directory under `build/`. Progress goes to standard error.
+The final report lists the configurations in the same order as a serial run.
 
 ```
 limits: within +12 dB ESR and x4 peak error of the model in float32; block sizes 1 to 64
