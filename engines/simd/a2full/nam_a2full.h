@@ -1,5 +1,5 @@
 /*
- * NAM A2-Full engine: NEON on ARM, SSE2/AVX/AVX2 on x86-64 (chosen at run
+ * NAM A2-Full engine: NEON on ARM, SSE2/AVX/AVX2/AVX-512 on x86-64 (chosen at run
  * time), simd128 on WebAssembly, plain C elsewhere. See ../README.md.
  */
 #ifndef NAM_A2FULL_H
@@ -21,6 +21,7 @@
 #define NAM_A2FULL_PREWARM_SAMPLES 6347
 /* This engine has nam_a2full_prewarm_constant. */
 #define NAM_A2FULL_HAS_PREWARM_CONSTANT 1
+#define NAM_A2FULL_HAS_INSTRUCTION_SET 1
 
 #define A2_SIMD_CHANNELS 8
 #define A2_SIMD_MAX NAM_A2FULL_MAX_BUFFER_SIZE

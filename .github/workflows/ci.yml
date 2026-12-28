@@ -26,6 +26,11 @@ jobs:
       - name: Accuracy test, simd engine built by Clang (A2-Lite has a second AVX2 kernel there)
         if: runner.os == 'Linux'
         run: make -C test/accuracy check TARGET=simd CC=clang
+      - name: Accuracy test, simd engine held to AVX2 (most runners have AVX-512)
+        if: runner.os == 'Linux'
+        run: |
+          grep -m1 'model name' /proc/cpuinfo
+          for cc in cc clang; do make -C test/accuracy check TARGET=simd CC=$cc DEFS=-DNAM_A2_SIMD_X86_LEVEL=2; done
       - name: SIMD engines build without warnings, and as plain C
         run: |
           for f in engines/simd/a2lite/nam_a2lite.c engines/simd/a2full/nam_a2full.c; do
@@ -57,19 +62,21 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ilammy/msvc-dev-cmd@v1
-      - name: Accuracy test (simd engine, AVX2 path chosen at run time)
+      - name: Accuracy test (simd engine, as chosen at run time, then held to AVX2)
         shell: pwsh
         run: |
           (Get-CimInstance Win32_Processor).Name
           New-Item -ItemType Directory -Force -Path build | Out-Null
           $inc = '/Ireference','/Inamb','/Iengines/simd/a2lite','/Iengines/simd/a2full','/Itest/accuracy'
-          cl /nologo /std:c11 /O2 /fp:precise /utf-8 /bigobj /D_CRT_SECURE_NO_WARNINGS @inc `
-            test/accuracy/accuracy.c test/accuracy/a2_reference_f32.c reference/a2_reference.c namb/namb_reader.c `
-            engines/simd/a2lite/nam_a2lite.c engines/simd/a2full/nam_a2full.c /Febuild/accuracy.exe /Fobuild/
-          if ($LASTEXITCODE) { throw 'build failed' }
           $captures = (Get-ChildItem test/captures/*.namb | Sort-Object Name).FullName
-          ./build/accuracy.exe test/golden_input.raw @captures
-          if ($LASTEXITCODE) { throw 'accuracy failed' }
+          foreach ($level in 3, 2) {
+            cl /nologo /std:c11 /O2 /fp:precise /utf-8 /bigobj /D_CRT_SECURE_NO_WARNINGS @inc /DNAM_A2_SIMD_X86_LEVEL=$level `
+              test/accuracy/accuracy.c test/accuracy/a2_reference_f32.c reference/a2_reference.c namb/namb_reader.c `
+              engines/simd/a2lite/nam_a2lite.c engines/simd/a2full/nam_a2full.c /Febuild/accuracy.exe /Fobuild/
+            if ($LASTEXITCODE) { throw 'build failed' }
+            ./build/accuracy.exe test/golden_input.raw @captures
+            if ($LASTEXITCODE) { throw 'accuracy failed' }
+          }
 
   cortex-m7:
     name: Cortex-M7 emulation and builds

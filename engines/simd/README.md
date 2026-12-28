@@ -6,7 +6,7 @@ A2-Lite and A2-Full in C, for whatever the compiler targets:
 |---|---|---|
 | AArch64 (Apple Silicon, Linux, Windows on ARM) | NEON | at compile time |
 | ARMv7-A with NEON | NEON, with fused multiply-add where the build has VFPv4 | at compile time |
-| x86-64 | AVX2 + FMA, AVX, or SSE2 | at run time, per machine |
+| x86-64 | AVX-512, AVX2 + FMA, AVX, or SSE2 | at run time, per machine |
 | WebAssembly with `-msimd128` | simd128 | at compile time |
 | anything else | plain C | at compile time |
 
@@ -20,9 +20,10 @@ cc -O3 -c engines/simd/a2full/nam_a2full.c
 ```
 
 No flag selects the instruction set, except `-msimd128` for WebAssembly. On
-x86-64 one object file holds all three kernels, and `nam_a2*_init` picks the
+x86-64 one object file holds a kernel for each, and `nam_a2*_init` picks the
 best one that the processor and the operating system support.
-`nam_a2*_instruction_set()` names the one in use.
+`nam_a2*_instruction_set()` names the one in use. [AVX-512](#avx-512) needs a
+Zen 4, a Sapphire Rapids or a later processor.
 
 ## Layout
 
@@ -45,7 +46,7 @@ per instruction set with those operations defined.
 |---|---|
 | `NAM_A2LITE_MAX_BUFFER_SIZE`, `NAM_A2FULL_MAX_BUFFER_SIZE` | The largest `num_frames` that `process` accepts; default 64. Split larger blocks across calls. |
 | `NAM_A2_SIMD_SCALAR` | Build the plain C kernel on any target. |
-| `NAM_A2_SIMD_X86_LEVEL` | On x86-64, use nothing above SSE2 (`0`) or AVX (`1`). |
+| `NAM_A2_SIMD_X86_LEVEL` | On x86-64, use nothing above SSE2 (`0`), AVX (`1`) or AVX2 + FMA (`2`). |
 
 ## Memory
 
@@ -85,6 +86,8 @@ Vectors of frames per tile in a layer, per instruction set:
 | SSE2, AVX, AVX2 (except below) | 2 | 1 |
 | AVX2 + FMA, MSVC | 3 | 2 |
 | AVX2 + FMA, Clang except Apple's | 2 or 3 | 1 |
+| AVX-512, except MSVC | 4 | 2 |
+| AVX-512, MSVC | 4 | 1 |
 | simd128 | 2 | 1 |
 | plain C | 4 | 2 |
 
@@ -113,6 +116,27 @@ functions, so blocks that gain nothing from the wide tiles keep their previous
 code. Both keep one offset per tap. See
 [the Clang timings](../../bench/results/clang-avx2-pairs.md).
 
+### AVX-512
+
+The kernel is the same source with vectors of 16 frames, and its output is the
+same bit for bit as with AVX2 + FMA. An AVX2 vector takes the last 1 to 8
+frames of a block. The engine uses it where it was measured to be faster, and
+the AVX2 kernel everywhere else:
+
+| | AVX-512 at |
+|---|---|
+| A2-Full, on AMD and Intel | 9 frames and up |
+| A2-Lite, on AMD | 25 frames and up |
+| A2-Lite, on Intel | no size: it can be slower after the idle time between two callbacks |
+
+It needs AVX512F and AVX512VL. The engine also asks for AVX512_BF16, which it
+does not use, to tell the processors apart. Zen 4, Sapphire Rapids and later
+have it. Ice Lake, Tiger Lake and Rocket Lake do not: on an Ice Lake Xeon,
+A2-Lite was slower with AVX-512. Cooper Lake servers have BF16 as well and are
+unmeasured. See [the timings](../../bench/results/avx512-pairs.md).
+
+### Accumulators
+
 A tile's accumulators must stay in registers, so the kernel writes the
 statements over them out one by one (`A2_EACH`) instead of looping. MSVC keeps
 a short loop as a loop and its array in memory, at more than half the speed.
@@ -125,6 +149,7 @@ a short loop as a loop and its array in memory, at more than half the speed.
 |---|---|
 | NEON, AArch64 | Apple clang 17 (M4 Max); GCC 13 (Linux arm64); GCC 14 (Raspberry Pi 5) |
 | NEON, ARMv7 | GCC 12, `-march=armv7-a -mfpu=neon-vfpv4` (Raspberry Pi 5, 32-bit) |
+| AVX-512 | MSVC 19.52 and Clang 21 (EPYC 9V45, 9V74); GCC 15 (EPYC 9V74; A2-Full on a Xeon 8573C) |
 | AVX2 + FMA, AVX, SSE2 | MSVC 19, GCC 13, Clang 18 (Core i5-8500T); Apple clang 13 (Core i7-8850H) |
 | simd128 | Emscripten 6 under Node 24 (`make check-wasm`) |
 | plain C | Apple clang 17, GCC 13 |

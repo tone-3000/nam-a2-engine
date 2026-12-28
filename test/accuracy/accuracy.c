@@ -615,6 +615,19 @@ static int test_engines(const char* di_path, char** paths, int num_paths)
     const engine_t* engines[2] = {&a2lite_engine, &a2full_engine};
     int tested = 0;
 
+#ifdef NAM_A2LITE_HAS_INSTRUCTION_SET
+    const char* lite = nam_a2lite_instruction_set();
+    printf("A2-Lite instruction set: %s\n", lite);
+    if (a2lite_engine.max_frames < 25 && strcmp(lite, "avx512") == 0)
+        die("A2-Lite reports AVX-512 but cannot process blocks of 25 frames", NULL);
+#endif
+#ifdef NAM_A2FULL_HAS_INSTRUCTION_SET
+    const char* full = nam_a2full_instruction_set();
+    printf("A2-Full instruction set: %s\n", full);
+    if (a2full_engine.max_frames < 9 && strcmp(full, "avx512") == 0)
+        die("A2-Full reports AVX-512 but cannot process blocks of 9 frames", NULL);
+#endif
+
     printf("limits: within %+.0f dB ESR and x%.0f peak error of the model in float32; block sizes 1 to %d\n",
            ESR_MARGIN_DB, PEAK_ERROR_MARGIN, a2lite_engine.max_frames);
 

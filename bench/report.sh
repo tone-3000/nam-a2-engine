@@ -36,6 +36,10 @@ if [ -n "$CORE" ] && [ -n "$NAM" ]; then
 fi
 case "$(uname -m)" in
     x86_64 | amd64)
+        # Only where the engine uses AVX-512, which for A2-Lite is AMD.
+        if grep -qw avx512_bf16 /proc/cpuinfo 2>/dev/null; then
+            engine "simd, as chosen at run time" simd ""
+        fi
         engine "simd, AVX2 + FMA" simd -DNAM_A2_SIMD_X86_LEVEL=2
         engine "simd, AVX" simd -DNAM_A2_SIMD_X86_LEVEL=1
         engine "simd, SSE2" simd -DNAM_A2_SIMD_X86_LEVEL=0
